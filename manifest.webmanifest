@@ -1,7 +1,7 @@
 {
-  "name": "星际护颈战机 · 颈椎放松体感游戏",
-  "short_name": "护颈战机",
-  "description": "前置摄像头体感护颈小游戏，科学7步颈椎放松训练，通关升级星际战机。",
+  "name": "颈享安康 · 星际护颈战机",
+  "short_name": "颈享安康",
+  "description": "颈享安康前置摄像头体感护颈小游戏，科学7步颈椎放松训练，通关升级星际战机。",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",

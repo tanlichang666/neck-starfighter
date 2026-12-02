@@ -6,57 +6,119 @@
   <meta name="theme-color" content="#050816" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="星际护颈战机" />
+  <meta name="apple-mobile-web-app-title" content="颈享安康" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <title>星际护颈战机 · 颈椎放松体感游戏</title>
-  <script type="module" crossorigin src="./assets/index-BZhJ4ty4.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DYIaZVzp.css">
+  <title>颈享安康 · 星际护颈战机</title>
+  <script type="module" crossorigin src="./assets/index-DWOmDcvh.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bs6okGY3.css">
 </head>
 <body>
   <div id="app">
-    <!-- Fullscreen Game Canvas -->
+    <!-- Fullscreen Live Space Game Canvas -->
     <canvas id="game-canvas"></canvas>
 
-    <!-- Hidden / PiP Front Camera Preview -->
-    <div id="camera-pip" class="camera-pip hidden">
-      <video id="webcam" playsinline muted autoplay></video>
+    <!-- Single Front-Camera Element (repositioned cleanly between Calibration Circle & In-Game Radar PiP) -->
+    <div id="camera-box" class="camera-box hidden">
+      <video id="webcam" playsinline webkit-playsinline muted autoplay></video>
       <canvas id="face-overlay"></canvas>
+      <!-- Scanning ring shown only in calibration mode -->
+      <svg class="cal-ring-svg" viewBox="0 0 240 240">
+        <circle class="cal-track" cx="120" cy="120" r="112"></circle>
+        <circle class="cal-progress" id="cal-ring-prog" cx="120" cy="120" r="112"></circle>
+      </svg>
       <div class="pip-badge" id="pip-status">追踪中</div>
-      <div class="pip-angles" id="pip-angles">低仰 0° · 侧 0° · 旋 0°</div>
+      <div class="pip-angles" id="pip-angles">0° · 0° · 0°</div>
     </div>
 
-    <!-- Top In-Game HUD -->
+    <!-- SCREEN 1: SLEEK ARCADE HOME SCREEN -->
+    <section id="screen-menu" class="home-overlay">
+      <!-- Top Bar -->
+      <div class="home-topbar">
+        <button id="btn-top-ship" class="ship-pill-btn">
+          <span class="pill-lvl" id="menu-ship-lvl">Lv.1</span>
+          <span class="pill-name" id="menu-ship-name">新手侦察机</span>
+        </button>
+        <div class="home-top-icons">
+          <button id="btn-top-install" class="arc-icon-btn" title="添加到桌面">📲</button>
+          <button id="btn-open-settings" class="arc-icon-btn" title="游戏设置">⚙️</button>
+        </div>
+      </div>
+
+      <!-- Brand Title Area -->
+      <div class="home-brand">
+        <div class="brand-crest">✦ 颈享安康 ✦</div>
+        <h1 class="game-logo">星际护颈战机</h1>
+        <p class="game-tagline">活动颈部打怪兽 · 通关升级你的战机</p>
+      </div>
+
+      <!-- Open Middle Space: Live Hovering Starfighter renders on canvas right here! -->
+      <div class="home-ship-showcase-spacer">
+        <div class="ship-float-tag" id="menu-ship-weapon">当前装备：单管高频脉冲激光</div>
+      </div>
+
+      <!-- Bottom Simple Arcade Controls -->
+      <div class="home-actions">
+        <button id="btn-start-camera" class="btn-play-arcade">
+          <span class="play-main">▶ 开始游戏</span>
+          <span class="play-sub">前置摄像头体感 · 7 关护颈大冒险</span>
+        </button>
+
+        <div class="home-sub-row">
+          <button id="btn-open-tutorial" class="btn-arcade-sec">
+            🎬 视频教学
+          </button>
+          <button id="btn-open-hangar" class="btn-arcade-sec">
+            🚀 战机机库
+          </button>
+        </div>
+
+        <div class="home-footer-meta" id="menu-stats">
+          颈享安康护颈计划 · 累计通关 0 次
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: INTEGRATED FACE-CIRCLE CALIBRATION -->
+    <section id="screen-calibrate" class="cal-overlay hidden">
+      <div class="cal-top-text">
+        <div class="brand-mini">颈享安康 · 战前校准</div>
+        <h2>请将面部放入圆框并保持不动</h2>
+        <p>手机前置摄像头正对面部，自动校准只需 3 秒</p>
+      </div>
+
+      <!-- Spacer where #camera-box sits in big circular scanning mode -->
+      <div class="cal-portal-spacer"></div>
+
+      <div class="cal-bottom-area">
+        <div class="cal-live-pill" id="cal-state-text">正在识别人脸，请正对镜头...</div>
+        <div class="cal-countdown-big" id="cal-countdown">3</div>
+        <div class="cal-btn-row">
+          <button id="btn-cal-manual" class="btn-arcade-sec">直接锁定并开始</button>
+          <button id="btn-cal-cancel" class="btn-ghost-sm">返回</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- IN-GAME ARCADE HUD -->
     <header id="game-hud" class="game-hud hidden">
       <div class="hud-top-row">
-        <div class="hud-pill stage-pill">
-          <span id="hud-stage-badge">第 1/7 关</span>
-          <strong id="hud-stage-name">低头 · 俯冲激光</strong>
+        <div class="hud-stage-box">
+          <span class="hud-stage-tag" id="hud-stage-badge">第 1/7 关</span>
+          <strong id="hud-stage-name">低头 · 俯冲激光炮</strong>
         </div>
-        <div class="hud-actions">
-          <button id="btn-hud-video" class="icon-btn" title="视频教学">🎬</button>
-          <button id="btn-hud-recal" class="icon-btn" title="重新校准">🎯</button>
-          <button id="btn-hud-voice" class="icon-btn" title="语音开关">🔊</button>
-          <button id="btn-hud-exit" class="icon-btn" title="返回主页">✕</button>
-        </div>
-      </div>
-
-      <div class="hud-stats-row">
-        <div class="stat-chip">
-          <span class="label">战机</span>
-          <strong id="hud-ship-lvl">Lv.1</strong>
-        </div>
-        <div class="stat-chip accent">
-          <span class="label" id="hud-rep-label">进度</span>
-          <strong id="hud-rep-val">0 / 8 次</strong>
-        </div>
-        <div class="stat-chip">
-          <span class="label">得分</span>
-          <strong id="hud-score">0</strong>
+        <div class="hud-right-group">
+          <div class="hud-score-box">
+            <span id="hud-rep-val">0/8</span>
+            <small id="hud-score">0分</small>
+          </div>
+          <button id="btn-hud-video" class="arc-icon-btn sm" title="视频教学">🎬</button>
+          <button id="btn-hud-recal" class="arc-icon-btn sm" title="重新校准">🎯</button>
+          <button id="btn-hud-exit" class="arc-icon-btn sm" title="退出">✕</button>
         </div>
       </div>
 
-      <!-- Large Clear Exercise Guidance Banner -->
+      <!-- Clear Action Guidance Pill -->
       <div id="action-banner" class="action-banner">
         <div class="action-dir" id="banner-dir">↓ 慢慢低头</div>
         <div class="action-text" id="banner-instruction">努力让鼻尖靠近胸骨，保持 5 秒射击</div>
@@ -69,130 +131,31 @@
     <!-- Bottom Controls during Gameplay -->
     <div id="game-bottom-bar" class="game-bottom-bar hidden">
       <div id="sim-controls" class="sim-controls hidden">
-        <button id="btn-sim-hold" class="btn-sim-hold">👆 按住模拟「做出正确动作」射击</button>
+        <button id="btn-sim-hold" class="btn-sim-hold">👆 按住模拟「做出正确动作」发射激光</button>
       </div>
       <div class="bottom-util-row">
-        <button id="btn-stage-picker" class="mini-btn">📋 切换关卡</button>
+        <button id="btn-stage-picker" class="mini-btn">📋 选关</button>
+        <div class="hud-ship-mini" id="hud-ship-lvl">Lv.1 新手侦察机</div>
         <button id="btn-skip-stage" class="mini-btn">⏭ 下一关</button>
       </div>
     </div>
 
-    <!-- SCREEN 1: HOME MENU -->
-    <section id="screen-menu" class="overlay-screen">
-      <div class="menu-card">
-        <div class="hero-badge">AI 前置摄像头体感 · 办公护颈神器</div>
-        <h1 class="hero-title">星际护颈战机</h1>
-        <p class="hero-sub">活动颈椎打怪兽 · 科学 7 步循环放松 · 通关一次战机升一级</p>
-
-        <!-- Current Starfighter Status Card -->
-        <div class="ship-status-card" id="menu-ship-card">
-          <div class="ship-status-left">
-            <span class="ship-lvl-tag" id="menu-ship-lvl">Lv.1</span>
-            <div>
-              <div class="ship-name" id="menu-ship-name">新手侦察机 · Mk.I</div>
-              <div class="ship-weapon" id="menu-ship-weapon">单管高频脉冲激光</div>
-            </div>
-          </div>
-          <button id="btn-open-hangar" class="btn-ghost-sm">进化图鉴 ›</button>
-        </div>
-
-        <!-- Primary Action Buttons -->
-        <div class="cta-stack">
-          <button id="btn-start-camera" class="btn-primary">
-            🚀 开启前置摄像头 · 开始护颈任务
-          </button>
-          <div class="cta-row">
-            <button id="btn-open-tutorial" class="btn-secondary">
-              🎬 视频教学（必看）
-            </button>
-            <button id="btn-install-pwa" class="btn-secondary">
-              📲 添加到桌面
-            </button>
-          </div>
-        </div>
-
-        <!-- Exercise Protocol Preset & Sensitivity -->
-        <div class="config-box">
-          <div class="config-row">
-            <label>练习强度</label>
-            <div class="seg-group" id="preset-group">
-              <button class="seg-btn" data-preset="quick">快捷(3次)</button>
-              <button class="seg-btn active" data-preset="standard">标准循环</button>
-              <button class="seg-btn" data-preset="deep">深度康复</button>
-            </div>
-          </div>
-          <div class="config-desc" id="preset-desc">
-            1-6关各8次(停5秒)·休息8秒；抱头对抗3组×10次·组间休12秒
-          </div>
-          <div class="config-row">
-            <label>动作幅度</label>
-            <div class="seg-group" id="sens-group">
-              <button class="seg-btn" data-sens="gentle">温和</button>
-              <button class="seg-btn active" data-sens="normal">标准</button>
-              <button class="seg-btn" data-sens="deep">深度拉伸</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Compact 7-Stage Overview Strip -->
-        <div class="stage-strip">
-          <span>1.低头</span><span>2.仰头</span><span>3.左侧屈</span><span>4.右侧屈</span>
-          <span>5.左旋</span><span>6.右旋</span><span class="boss-tag">7.抱头对抗BOSS</span>
-        </div>
-
-        <div class="footer-links">
-          <button id="btn-start-sim" class="text-link">无摄像头？用触控模拟模式试玩 ›</button>
-          <div class="stats-footer" id="menu-stats">累计通关 0 次 · 累计拉伸 0 次</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SCREEN 2: CALIBRATION OVERLAY -->
-    <section id="screen-calibrate" class="overlay-screen hidden">
-      <div class="cal-card">
-        <div class="cal-badge">运动前安全校准</div>
-        <h2>请将手机前置摄像头正对面部</h2>
-        <p class="cal-instruction">保持头部端正、眼睛平视屏幕，<strong>保持不动 3 秒</strong>，系统将自动记录您的初始坐姿基准。</p>
-
-        <div class="cal-ring-wrap">
-          <svg class="cal-svg" viewBox="0 0 160 160">
-            <circle class="cal-track" cx="80" cy="80" r="68"></circle>
-            <circle class="cal-progress" id="cal-ring-prog" cx="80" cy="80" r="68"></circle>
-          </svg>
-          <div class="cal-center">
-            <div class="cal-count" id="cal-countdown">3</div>
-            <div class="cal-state" id="cal-state-text">正在检测面部...</div>
-          </div>
-        </div>
-
-        <div class="cal-tips">
-          <span>📱 手机距离面部 35~50cm</span>
-          <span>💡 保持光线充足</span>
-        </div>
-
-        <div class="cal-actions">
-          <button id="btn-cal-manual" class="btn-secondary">手动立即锁定基准</button>
-          <button id="btn-cal-cancel" class="btn-ghost-sm">返回</button>
-        </div>
-      </div>
-    </section>
-
     <!-- SCREEN 3: REST / STAGE TRANSITION OVERLAY -->
     <section id="screen-rest" class="overlay-screen hidden">
-      <div class="rest-card">
-        <div class="rest-badge" id="rest-badge">星际巡航休息</div>
-        <h2 id="rest-title">稍微放松一下肩颈</h2>
-        <p id="rest-desc">深呼吸，双肩自然下垂，准备进入下一关！</p>
+      <div class="arcade-card">
+        <div class="brand-mini" id="rest-badge">第 1 关通关！</div>
+        <h2 id="rest-title">星际巡航 · 放松休息</h2>
+        <p id="rest-desc">深呼吸，双肩自然下垂，让颈部肌肉舒缓一下</p>
         <div class="rest-timer" id="rest-timer">8</div>
         <div class="next-preview" id="rest-next-preview">下一关：第二关 · 仰头</div>
-        <button id="btn-skip-rest" class="btn-primary">跳过休息，立即开始 ›</button>
+        <button id="btn-skip-rest" class="btn-play-arcade compact">立即进入下一关 ›</button>
       </div>
     </section>
 
     <!-- SCREEN 4: VICTORY & SHIP LEVEL UP OVERLAY -->
     <section id="screen-victory" class="overlay-screen hidden">
-      <div class="victory-card">
-        <div class="victory-burst">🎉 护颈任务完美通关！</div>
+      <div class="arcade-card victory-border">
+        <div class="victory-burst">✦ 颈享安康 · 护颈大通关 ✦</div>
         <h2 class="levelup-title">战机升级成功！</h2>
         <div class="levelup-badge-row">
           <span class="lvl-old" id="vic-old-lvl">Lv.1</span>
@@ -206,10 +169,56 @@
           <div class="vic-stat"><span class="v-label">完成动作</span><strong id="vic-reps">0 次</strong></div>
           <div class="vic-stat"><span class="v-label">累计通关</span><strong id="vic-clears">1 次</strong></div>
         </div>
-        <div class="cta-stack">
-          <button id="btn-vic-again" class="btn-primary">🚀 驾驶新战机再练一轮</button>
-          <button id="btn-vic-home" class="btn-secondary">返回主界面</button>
+        <button id="btn-vic-again" class="btn-play-arcade compact">🚀 驾驶新战机再玩一局</button>
+        <button id="btn-vic-home" class="btn-arcade-sec">返回主页</button>
+      </div>
+    </section>
+
+    <!-- MODAL: GAME SETTINGS (Cleanly tucked away behind ⚙️) -->
+    <section id="modal-settings" class="modal-backdrop hidden">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <div>
+            <h3>⚙️ 游戏设置 · 颈享安康</h3>
+            <p class="modal-sub">自由调整练习强度、灵敏度与语音</p>
+          </div>
+          <button id="btn-close-settings" class="arc-icon-btn sm">✕</button>
         </div>
+
+        <div class="config-box">
+          <div class="config-row">
+            <label>练习强度</label>
+            <div class="seg-group" id="preset-group">
+              <button class="seg-btn" data-preset="quick">快捷(3次)</button>
+              <button class="seg-btn active" data-preset="standard">标准循环</button>
+              <button class="seg-btn" data-preset="deep">深度康复</button>
+            </div>
+          </div>
+          <div class="config-desc" id="preset-desc">
+            1-6关各8次(停5秒)·休息8秒；抱头对抗3组×10次·组间休12秒
+          </div>
+
+          <div class="config-row">
+            <label>动作幅度</label>
+            <div class="seg-group" id="sens-group">
+              <button class="seg-btn" data-sens="gentle">温和</button>
+              <button class="seg-btn active" data-sens="normal">标准</button>
+              <button class="seg-btn" data-sens="deep">深度拉伸</button>
+            </div>
+          </div>
+
+          <div class="config-row">
+            <label>语音教练</label>
+            <button id="btn-toggle-voice" class="btn-ghost-sm">🔊 已开启</button>
+          </div>
+        </div>
+
+        <div class="stage-strip">
+          <span>1.低头</span><span>2.仰头</span><span>3.左侧屈</span><span>4.右侧屈</span>
+          <span>5.左旋</span><span>6.右旋</span><span class="boss-tag">7.抱头对抗BOSS</span>
+        </div>
+
+        <button id="btn-start-sim" class="btn-arcade-sec">👆 无摄像头？开启触控模拟试玩</button>
       </div>
     </section>
 
@@ -218,10 +227,10 @@
       <div class="modal-sheet">
         <div class="modal-header">
           <div>
-            <h3>🎬 护颈操控视频教学</h3>
-            <p class="modal-sub">含中文语音讲解 · 跟着视频学动作与战机联动</p>
+            <h3>🎬 颈享安康 · 视频教学</h3>
+            <p class="modal-sub">中文语音示范动作与飞船操控，点击下方章节速跳</p>
           </div>
-          <button id="btn-close-tutorial" class="icon-btn">✕</button>
+          <button id="btn-close-tutorial" class="arc-icon-btn sm">✕</button>
         </div>
 
         <div class="video-wrap">
@@ -230,16 +239,16 @@
             src="./media/tutorial.mp4"
             controls
             playsinline
+            webkit-playsinline
             preload="metadata"
           ></video>
         </div>
 
         <div class="chapter-section">
-          <div class="chapter-label">点击章节快速跳转示范：</div>
           <div class="chapter-pills" id="chapter-pills"></div>
         </div>
 
-        <button id="btn-tutorial-start" class="btn-primary">学完了，开启摄像头立即实战 🚀</button>
+        <button id="btn-tutorial-start" class="btn-play-arcade compact">学完了，立即开始游戏 🚀</button>
       </div>
     </section>
 
@@ -251,7 +260,7 @@
             <h3>🚀 战机进化机库</h3>
             <p class="modal-sub">每完整通关 1 次，战机自动升级 +1</p>
           </div>
-          <button id="btn-close-hangar" class="icon-btn">✕</button>
+          <button id="btn-close-hangar" class="arc-icon-btn sm">✕</button>
         </div>
         <div class="hangar-list" id="hangar-list"></div>
       </div>
@@ -262,33 +271,33 @@
       <div class="modal-sheet">
         <div class="modal-header">
           <div>
-            <h3>📋 选择练习关卡（建议按序循环）</h3>
-            <p class="modal-sub">可随时跳转任意动作单独放松</p>
+            <h3>📋 选择关卡</h3>
+            <p class="modal-sub">推荐按 1 → 7 顺序循环练习</p>
           </div>
-          <button id="btn-close-stages" class="icon-btn">✕</button>
+          <button id="btn-close-stages" class="arc-icon-btn sm">✕</button>
         </div>
         <div class="stage-picker-list" id="stage-picker-list"></div>
       </div>
     </section>
 
-    <!-- MODAL: PWA INSTALL GUIDE (iOS / Fallback) -->
+    <!-- MODAL: PWA INSTALL GUIDE -->
     <section id="modal-install" class="modal-backdrop hidden">
       <div class="modal-sheet compact">
         <div class="modal-header">
-          <h3>📲 添加到手机桌面（免下载安装包）</h3>
-          <button id="btn-close-install" class="icon-btn">✕</button>
+          <h3>📲 把「颈享安康」添加到桌面</h3>
+          <button id="btn-close-install" class="arc-icon-btn sm">✕</button>
         </div>
         <div class="install-steps">
-          <p><strong>iPhone (Safari 浏览器)：</strong><br/>点击底部 <strong>「分享 ⬆️」</strong> 图标 → 向上滑动点击 <strong>「添加到主屏幕」</strong>，即可像原生 App 一样全屏运行！</p>
-          <p><strong>安卓手机 (Chrome / Edge / 夸克)：</strong><br/>点击右上角菜单 <strong>「⋮」</strong> → 选择 <strong>「添加到主屏幕 / 安装应用」</strong> 即可生成桌面图标。</p>
+          <p><strong>iPhone（Safari）：</strong><br/>点击底部 <strong>「分享 ⬆️」</strong> → <strong>「添加到主屏幕」</strong>，即可像 App 一样全屏畅玩！</p>
+          <p><strong>安卓手机（Chrome / 浏览器）：</strong><br/>点击右上角 <strong>「⋮」</strong> → <strong>「添加到主屏幕 / 安装应用」</strong> 即可生成桌面图标。</p>
         </div>
       </div>
     </section>
 
-    <!-- Loading Toast / Error Banner -->
+    <!-- Loading Toast -->
     <div id="loading-toast" class="loading-toast hidden">
       <div class="spinner"></div>
-      <span id="loading-text">正在初始化摄像头与 AI 模型...</span>
+      <span id="loading-text">正在启动前置摄像头与 AI 引擎...</span>
     </div>
   </div>
 
