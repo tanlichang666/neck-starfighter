@@ -1,4 +1,4 @@
-const CACHE_NAME = 'neck-starfighter-v2';
+const CACHE_NAME = 'neck-starfighter-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

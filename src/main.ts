@@ -276,17 +276,16 @@ class NeckStarfighterApp {
   private async startWithCamera() {
     this.audio.unlock();
     try {
-      this.showLoading('正在请求前置摄像头权限...');
-      // Make camera box visible early so iOS Safari decodes video frames reliably
+      this.showLoading('正在开启手机前置摄像头...');
+      $('screen-menu').classList.add('hidden');
       const camBox = $('camera-box');
       camBox.classList.remove('hidden');
       camBox.classList.add('mode-calibrate');
 
       await this.tracker.startCamera($<HTMLVideoElement>('webcam'));
-      this.showLoading('正在加载 AI 面部追踪引擎...');
-      await this.tracker.loadModel((m) => this.showLoading(m));
       this.showLoading(null);
 
+      // Instant startup! Zero wait for heavy model downloads.
       this.stageIdx = 0;
       this.score = 0;
       this.sessionReps = 0;
@@ -296,6 +295,7 @@ class NeckStarfighterApp {
       this.showLoading(null);
       $('camera-box').classList.add('hidden');
       $('camera-box').classList.remove('mode-calibrate');
+      $('screen-menu').classList.remove('hidden');
       const message = err instanceof Error ? err.message : '摄像头启动失败';
       const fallback = confirm(
         `无法开启前置摄像头：${message}\n\n是否切换到「触控模拟体验模式」直接试玩？`
@@ -721,6 +721,37 @@ class NeckStarfighterApp {
         ctx.lineTo(le.x * c.width, le.y * c.height);
         ctx.stroke();
       }
+    } else {
+      // Instant FastVisionTracker HUD reticle (canvas is CSS-mirrored so use 1 - faceCenter.x)
+      const cx = (1 - pose.faceCenter.x) * c.width;
+      const cy = pose.faceCenter.y * c.height;
+      const col = this.phase === 'calibrating' ? '#34d399' : this.isLocked ? '#facc15' : '#38efff';
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((pose.roll * Math.PI) / 180);
+
+      // Glowing face tracking oval & crosshair
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Horizon tilt bar
+      ctx.beginPath();
+      ctx.moveTo(-26, -6);
+      ctx.lineTo(26, -6);
+      ctx.moveTo(0, -18);
+      ctx.lineTo(0, 18);
+      ctx.stroke();
+
+      // Center tracking dot
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
