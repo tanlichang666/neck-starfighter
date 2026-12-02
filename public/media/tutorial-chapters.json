@@ -1,0 +1,54 @@
+{
+  "duration": 98.66,
+  "chapters": [
+    {
+      "id": "calibrate",
+      "title": "0. 摄像头校准",
+      "short": "基准校准",
+      "start": 0.0,
+      "duration": 12.5
+    },
+    {
+      "id": "down",
+      "title": "1. 低头 · 俯冲激光",
+      "short": "低头",
+      "start": 12.5,
+      "duration": 14.86
+    },
+    {
+      "id": "up",
+      "title": "2. 仰头 · 天顶离子炮",
+      "short": "仰头",
+      "start": 27.36,
+      "duration": 14.43
+    },
+    {
+      "id": "tilt",
+      "title": "3-4. 左侧屈与右侧屈",
+      "short": "左右侧屈",
+      "start": 41.79,
+      "duration": 13.88
+    },
+    {
+      "id": "turn",
+      "title": "5-6. 左旋与右旋",
+      "short": "左右旋转",
+      "start": 55.67,
+      "duration": 13.99
+    },
+    {
+      "id": "resist",
+      "title": "7. 抱头对抗 · BOSS战",
+      "short": "抱头对抗",
+      "start": 69.65,
+      "duration": 16.76
+    },
+    {
+      "id": "upgrade",
+      "title": "通关升级 · 战机进化",
+      "short": "战机升级",
+      "start": 86.42,
+      "duration": 12.25
+    }
+  ]
+}
