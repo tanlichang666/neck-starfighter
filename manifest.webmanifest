@@ -1,0 +1,24 @@
+{
+  "name": "星际护颈战机 · 颈椎放松体感游戏",
+  "short_name": "护颈战机",
+  "description": "前置摄像头体感护颈小游戏，科学7步颈椎放松训练，通关升级星际战机。",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050816",
+  "theme_color": "#050816",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
