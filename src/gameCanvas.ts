@@ -165,12 +165,43 @@ export class GameCanvas {
       }
     }
 
-    // 3. Compute dynamic ship position driven by live head pose!
-    // Remember: mirrored intuitive feel:
-    // - yaw > 0 (左旋) -> ship moves LEFT (smaller x)
-    // - roll > 0 (左侧屈) -> ship banks & moves LEFT (smaller x)
-    // - pitch > 0 (低头) -> ship moves DOWN (larger y)
-    // - pitch < 0 (仰头) -> ship moves UP (smaller y)
+    // 3. Compute dynamic ship position
+    const tier = getShipTier(state.shipLevel);
+
+    if (state.phase === 'menu') {
+      // Showcase your upgraded starfighter hovering majestically in the center of space!
+      const menuX = w * 0.5 + Math.sin(state.time * 1.4) * 14;
+      const menuY = h * 0.48 + Math.cos(state.time * 2.0) * 10;
+      const bank = Math.cos(state.time * 1.4) * 0.14;
+
+      // Glowing showcase orbital rings
+      ctx.save();
+      ctx.translate(menuX, menuY);
+      ctx.strokeStyle = `${tier.primaryColor}33`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74 + Math.sin(state.time * 2.5) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([8, 12]);
+      ctx.rotate(state.time * 0.5);
+      ctx.strokeStyle = `${tier.primaryColor}55`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 96, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(menuX, menuY);
+      ctx.scale(1.38, 1.38);
+      ctx.translate(-menuX, -menuY);
+      this.drawStarship(ctx, menuX, menuY, bank, tier, false, state.time);
+      ctx.restore();
+
+      ctx.restore();
+      return;
+    }
+
+    // Gameplay dynamic ship position driven by live head pose
     const baseShipY = state.exercise.id === 'down' ? 0.40 : 0.67;
     let targetShipX = 0.5 - (state.pose.yaw * 0.008 + state.pose.roll * 0.0085);
     let targetShipY = baseShipY + state.pose.pitch * 0.0065;
@@ -196,8 +227,6 @@ export class GameCanvas {
       desiredAngle = Math.PI * 0.5 * Math.min(1, Math.max(0, state.pose.pitch / 18)) * 2;
     }
     this.shipAngle += (desiredAngle - this.shipAngle) * Math.min(1, dt * 9);
-
-    const tier = getShipTier(state.shipLevel);
 
     // 4. Draw directional guidance beam/arrow when playing & not yet locked
     if (state.phase === 'playing' && state.monsterAlive && !state.isLocked) {

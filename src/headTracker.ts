@@ -5,17 +5,34 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function resolveAssetUrl(relPath: string): string {
+  // Always resolve relative to directory (handles URLs with or without trailing slash)
+  const href = window.location.href.split('#')[0].split('?')[0];
+  const dirHref = href.endsWith('/') || href.endsWith('.html') ? href : `${href}/`;
+  return new URL(relPath, dirHref).href;
+}
+
 export class HeadTracker {
   private landmarker: FaceLandmarker | null = null;
+  private visionFileset: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
   private video: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
-  private lastVideoTime = -1;
+
+  private lastDetectMs = 0;
+  private lastTimestampMs = 0;
+  private usingCpuFallback = false;
+  private consecutiveErrors = 0;
+  private recovering = false;
 
   // Smoothed raw angles
   private smoothPitch = 0;
   private smoothYaw = 0;
   private smoothRoll = 0;
   private initialized = false;
+  private lastDetected = false;
+  private lastFaceCenter = { x: 0.5, y: 0.5 };
+  private lastFaceScale = 0;
+  private lastLandmarks: Array<{ x: number; y: number; z: number }> | undefined;
 
   // Baseline neutral pose (set during 3-second calibration)
   private basePitch = 0;
@@ -30,56 +47,84 @@ export class HeadTracker {
   private simPose = { pitch: 0, yaw: 0, roll: 0 };
 
   public isLoaded = false;
+  public lastError = '';
 
   public async loadModel(onStatus?: (msg: string) => void): Promise<void> {
     if (this.landmarker) return;
-    onStatus?.('正在加载本地 AI 面部追踪引擎...');
-    const baseUrl = new URL('./mediapipe/wasm', window.location.href).href;
-    const modelUrl = new URL('./mediapipe/face_landmarker.task', window.location.href).href;
+    onStatus?.('正在加载 AI 面部识别引擎...');
+    const wasmUrl = resolveAssetUrl('./mediapipe/wasm');
+    const modelUrl = resolveAssetUrl('./mediapipe/face_landmarker.task');
 
-    const vision = await FilesetResolver.forVisionTasks(baseUrl);
-    try {
-      this.landmarker = await FaceLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: modelUrl,
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
-        numFaces: 1,
-        minFaceDetectionConfidence: 0.45,
-        minFacePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
-        outputFacialTransformationMatrixes: true,
-      });
-    } catch {
-      // Fallback to CPU delegate on devices without WebGL2/GPU support
-      this.landmarker = await FaceLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: modelUrl,
-          delegate: 'CPU',
-        },
-        runningMode: 'VIDEO',
-        numFaces: 1,
-        minFaceDetectionConfidence: 0.45,
-        minFacePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
-        outputFacialTransformationMatrixes: true,
-      });
-    }
+    this.visionFileset = await FilesetResolver.forVisionTasks(wasmUrl);
+    await this.createLandmarker(modelUrl, 'GPU');
     this.isLoaded = true;
+  }
+
+  private async createLandmarker(modelUrl: string, preferredDelegate: 'GPU' | 'CPU') {
+    if (!this.visionFileset) return;
+    if (this.landmarker) {
+      try {
+        this.landmarker.close();
+      } catch {}
+      this.landmarker = null;
+    }
+
+    const opts = (delegate: 'GPU' | 'CPU') => ({
+      baseOptions: {
+        modelAssetPath: modelUrl,
+        delegate,
+      },
+      runningMode: 'VIDEO' as const,
+      numFaces: 1,
+      minFaceDetectionConfidence: 0.35,
+      minFacePresenceConfidence: 0.35,
+      minTrackingConfidence: 0.35,
+      outputFacialTransformationMatrixes: false,
+    });
+
+    if (preferredDelegate === 'GPU') {
+      try {
+        this.landmarker = await FaceLandmarker.createFromOptions(this.visionFileset, opts('GPU'));
+        this.usingCpuFallback = false;
+        return;
+      } catch {
+        // fall through to CPU
+      }
+    }
+    this.landmarker = await FaceLandmarker.createFromOptions(this.visionFileset, opts('CPU'));
+    this.usingCpuFallback = true;
+  }
+
+  private async switchToCpuFallback() {
+    if (this.usingCpuFallback || this.recovering || !this.visionFileset) return;
+    this.recovering = true;
+    try {
+      const modelUrl = resolveAssetUrl('./mediapipe/face_landmarker.task');
+      await this.createLandmarker(modelUrl, 'CPU');
+      this.consecutiveErrors = 0;
+    } catch (e) {
+      this.lastError = e instanceof Error ? e.message : String(e);
+    } finally {
+      this.recovering = false;
+    }
   }
 
   public async startCamera(videoEl: HTMLVideoElement): Promise<void> {
     this.video = videoEl;
     this.simulationMode = false;
+    this.lastError = '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('当前浏览器不支持摄像头 API，请使用 HTTPS 并在 Safari/Chrome 打开，或切换到模拟触控模式。');
+      throw new Error('当前浏览器不支持摄像头，请用 Safari / Chrome 打开 HTTPS 网址，或在设置中开启模拟体验。');
     }
+
+    // Stop any previous stream cleanly
+    this.stopCamera();
+
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: 480 },
+        height: { ideal: 640 },
         frameRate: { ideal: 30 },
       },
       audio: false,
@@ -87,10 +132,43 @@ export class HeadTracker {
     this.stream = stream;
     videoEl.srcObject = stream;
     videoEl.setAttribute('playsinline', 'true');
+    videoEl.setAttribute('webkit-playsinline', 'true');
     videoEl.muted = true;
     await videoEl.play();
+
+    // Wait until actual video dimensions are ready (critical on iOS Safari!)
+    await new Promise<void>((resolve) => {
+      if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        resolve();
+        return;
+      }
+      const onReady = () => {
+        if (videoEl.videoWidth > 0) {
+          videoEl.removeEventListener('loadeddata', onReady);
+          videoEl.removeEventListener('playing', onReady);
+          resolve();
+        }
+      };
+      videoEl.addEventListener('loadeddata', onReady);
+      videoEl.addEventListener('playing', onReady);
+      setTimeout(resolve, 1500);
+    });
+
     this.initialized = false;
+    this.lastDetected = false;
     this.recentHistory = [];
+    this.lastDetectMs = 0;
+  }
+
+  public attachVideoElement(videoEl: HTMLVideoElement) {
+    if (this.stream && videoEl.srcObject !== this.stream) {
+      videoEl.srcObject = this.stream;
+      videoEl.setAttribute('playsinline', 'true');
+      videoEl.setAttribute('webkit-playsinline', 'true');
+      videoEl.muted = true;
+      videoEl.play().catch(() => {});
+    }
+    this.video = videoEl;
   }
 
   public stopCamera() {
@@ -101,6 +179,7 @@ export class HeadTracker {
     if (this.video) {
       this.video.srcObject = null;
     }
+    this.lastDetected = false;
   }
 
   public enableSimulationMode() {
@@ -141,50 +220,84 @@ export class HeadTracker {
       };
     }
 
-    if (!this.landmarker || !this.video || this.video.readyState < 2) {
+    if (
+      !this.landmarker ||
+      !this.video ||
+      this.recovering ||
+      this.video.readyState < 2 ||
+      this.video.videoWidth === 0 ||
+      this.video.videoHeight === 0
+    ) {
       return {
         pitch: this.smoothPitch - this.basePitch,
         yaw: this.smoothYaw - this.baseYaw,
         roll: this.smoothRoll - this.baseRoll,
         detected: false,
         stability: 0,
-        faceCenter: { x: 0.5, y: 0.5 },
+        faceCenter: this.lastFaceCenter,
         faceScale: 0,
       };
     }
 
     const nowMs = performance.now();
-    if (this.video.currentTime === this.lastVideoTime) {
+    // Run AI detection up to ~28 fps instead of gating on unreliable mobile video.currentTime
+    if (nowMs - this.lastDetectMs < 35) {
       return {
         pitch: this.smoothPitch - this.basePitch,
         yaw: this.smoothYaw - this.baseYaw,
         roll: this.smoothRoll - this.baseRoll,
-        detected: this.initialized,
+        detected: this.lastDetected,
         stability: this.computeStability(),
-        faceCenter: { x: 0.5, y: 0.5 },
-        faceScale: 0.35,
+        faceCenter: this.lastFaceCenter,
+        faceScale: this.lastFaceScale,
+        landmarks: this.lastLandmarks,
       };
     }
-    this.lastVideoTime = this.video.currentTime;
+    this.lastDetectMs = nowMs;
 
-    const result = this.landmarker.detectForVideo(this.video, nowMs);
+    // Strictly monotonic integer timestamp required by MediaPipe VIDEO mode
+    const ts = Math.max(this.lastTimestampMs + 1, Math.round(nowMs));
+    this.lastTimestampMs = ts;
+
+    let result;
+    try {
+      result = this.landmarker.detectForVideo(this.video, ts);
+      this.consecutiveErrors = 0;
+    } catch (e) {
+      this.consecutiveErrors++;
+      this.lastError = e instanceof Error ? e.message : String(e);
+      if (this.consecutiveErrors >= 3 && !this.usingCpuFallback) {
+        this.switchToCpuFallback();
+      }
+      return {
+        pitch: this.smoothPitch - this.basePitch,
+        yaw: this.smoothYaw - this.baseYaw,
+        roll: this.smoothRoll - this.baseRoll,
+        detected: this.lastDetected,
+        stability: this.computeStability(),
+        faceCenter: this.lastFaceCenter,
+        faceScale: this.lastFaceScale,
+      };
+    }
+
     if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
+      this.lastDetected = false;
+      this.lastLandmarks = undefined;
       return {
         pitch: this.smoothPitch - this.basePitch,
         yaw: this.smoothYaw - this.baseYaw,
         roll: this.smoothRoll - this.baseRoll,
         detected: false,
         stability: 0,
-        faceCenter: { x: 0.5, y: 0.5 },
+        faceCenter: this.lastFaceCenter,
         faceScale: 0,
       };
     }
 
     const lm = result.faceLandmarks[0];
-    // Key anatomical landmarks in raw (unmirrored) front-camera image coordinates:
-    // 33: subject's right eye outer (smaller x), 263: subject's left eye outer (larger x)
-    // 1: nose tip, 10: forehead top, 152: chin bottom
-    // 234: subject's right cheek/tragus (smaller x), 454: subject's left cheek/tragus (larger x)
+    this.lastDetected = true;
+    this.lastLandmarks = lm;
+
     const rEye = lm[33];
     const lEye = lm[263];
     const nose = lm[1];
@@ -196,34 +309,29 @@ export class HeadTracker {
     const aspect = this.video.videoWidth / Math.max(1, this.video.videoHeight);
 
     // 1) ROLL (左侧屈 = positive, 右侧屈 = negative)
-    // When left ear tilts toward left shoulder, lEye(263) drops (y increases) relative to rEye(33)
     const eyeDx = (lEye.x - rEye.x) * aspect;
     const eyeDy = lEye.y - rEye.y;
     const rawRoll = (Math.atan2(eyeDy, Math.max(0.001, eyeDx)) * 180) / Math.PI;
 
     // 2) YAW (左旋 = positive, 右旋 = negative)
-    // Subject turning head to their left pushes nose toward lCheek(454) (larger x)
-    // and moves lCheek farther (+z) while rCheek comes closer (-z)
     const midCheekX = (lCheek.x + rCheek.x) * 0.5;
     const halfW = Math.max(0.02, Math.abs(lCheek.x - rCheek.x) * 0.5);
     const yawOffset = clamp((nose.x - midCheekX) / halfW, -1.2, 1.2);
     const geomYaw = (Math.asin(clamp(yawOffset * 0.85, -0.99, 0.99)) * 180) / Math.PI;
-    // Also cross-blend with 3D Z depth of cheeks
     const cheekDz = (lCheek.z - rCheek.z) * aspect;
     const zYaw = (Math.atan2(cheekDz, Math.max(0.03, halfW * 2 * aspect)) * 180) / Math.PI;
     const rawYaw = geomYaw * 0.65 + zYaw * 0.35;
 
     // 3) PITCH (低头 = positive, 仰头 = negative)
-    // Combine 3D forehead->chin tilt with 2D nose vertical projection ratio
     const faceDy = Math.max(0.04, chin.y - forehead.y);
     const faceDz = (chin.z - forehead.z) * aspect;
     const zPitch = (Math.atan2(faceDz, faceDy) * 180) / Math.PI;
-    const noseRatio = (nose.y - forehead.y) / faceDy; // ~0.58 neutral; larger when nodding down, smaller when looking up
-    const ratioPitch = (noseRatio - 0.56) * 135;
-    const rawPitch = zPitch * 0.6 + ratioPitch * 0.4;
+    const noseRatio = (nose.y - forehead.y) / faceDy;
+    const ratioPitch = (noseRatio - 0.56) * 125;
+    const rawPitch = zPitch * 0.62 + ratioPitch * 0.38;
 
-    // Smooth with EMA (fast enough to feel crisp, smooth enough to kill jitter)
-    const alpha = 0.28;
+    // Smooth with EMA
+    const alpha = 0.25;
     if (!this.initialized) {
       this.smoothPitch = rawPitch;
       this.smoothYaw = rawYaw;
@@ -236,14 +344,15 @@ export class HeadTracker {
     }
 
     this.recentHistory.push({ p: this.smoothPitch, y: this.smoothYaw, r: this.smoothRoll });
-    if (this.recentHistory.length > 22) {
+    if (this.recentHistory.length > 14) {
       this.recentHistory.shift();
     }
 
-    const faceCenter = {
-      x: 1 - nose.x, // mirrored screen X for user preview
+    this.lastFaceCenter = {
+      x: 1 - nose.x,
       y: (forehead.y + chin.y) * 0.5,
     };
+    this.lastFaceScale = faceDy;
 
     return {
       pitch: this.smoothPitch - this.basePitch,
@@ -251,14 +360,15 @@ export class HeadTracker {
       roll: this.smoothRoll - this.baseRoll,
       detected: true,
       stability: this.computeStability(),
-      faceCenter,
+      faceCenter: this.lastFaceCenter,
       faceScale: faceDy,
       landmarks: lm,
     };
   }
 
   private computeStability(): number {
-    if (this.recentHistory.length < 6) return 0.5;
+    // Be forgiving during initial frames & handheld smartphone micro-sway
+    if (this.recentHistory.length < 4) return 0.85;
     let sumP = 0, sumY = 0, sumR = 0;
     for (const h of this.recentHistory) {
       sumP += h.p;
@@ -272,7 +382,7 @@ export class HeadTracker {
       variance += (h.p - mp) ** 2 + (h.y - my) ** 2 + (h.r - mr) ** 2;
     }
     const rms = Math.sqrt(variance / n);
-    // rms < 1.8 deg => very steady (1.0); rms > 8 deg => unstable (0.0)
-    return clamp(1 - (rms - 1.5) / 6.5, 0, 1);
+    // rms < 5 deg (normal handheld steadiness) => >= 0.75; rms > 14 deg (actively shaking head) => 0
+    return clamp(1 - (rms - 3.0) / 12.0, 0, 1);
   }
 }

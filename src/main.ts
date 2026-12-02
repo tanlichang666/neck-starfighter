@@ -14,7 +14,6 @@ import type {
   TutorialChapter,
 } from './types';
 
-// DOM helper
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 class NeckStarfighterApp {
@@ -26,10 +25,10 @@ class NeckStarfighterApp {
   private phase: GamePhase = 'menu';
   private paused = false;
 
-  // Current mission state
+  // Mission state
   private stageIdx = 0;
   private repCount = 0;
-  private currentSet = 1; // Used for Stage 7 (抱头对抗 3-4 sets)
+  private currentSet = 1;
   private score = 0;
   private sessionReps = 0;
   private holdTimer = 0;
@@ -41,6 +40,7 @@ class NeckStarfighterApp {
   // Calibration state
   private calHoldSeconds = 0;
   private calRequired = 3.0;
+  private lastCalSecond = -1;
 
   // Rest state
   private restTimer = 0;
@@ -50,7 +50,7 @@ class NeckStarfighterApp {
   private simHolding = false;
 
   // PWA install prompt
-  private deferredInstallPrompt: Event & { prompt?: () => Promise<void> } | null = null;
+  private deferredInstallPrompt: (Event & { prompt?: () => Promise<void> }) | null = null;
 
   // Video chapters
   private chapters: TutorialChapter[] = [];
@@ -92,20 +92,33 @@ class NeckStarfighterApp {
   }
 
   private bindEvents() {
-    // PWA install prompt listener
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       this.deferredInstallPrompt = e as Event & { prompt?: () => Promise<void> };
     });
 
-    // Menu buttons
+    // Home screen controls
     $('btn-start-camera').addEventListener('click', () => this.startWithCamera());
-    $('btn-start-sim').addEventListener('click', () => this.startSimulation());
     $('btn-open-tutorial').addEventListener('click', () => this.openTutorialModal());
     $('btn-open-hangar').addEventListener('click', () => this.openHangarModal());
-    $('btn-install-pwa').addEventListener('click', () => this.handleInstallPWA());
+    $('btn-top-ship').addEventListener('click', () => this.openHangarModal());
+    $('btn-top-install').addEventListener('click', () => this.handleInstallPWA());
+    $('btn-open-settings').addEventListener('click', () => $('modal-settings').classList.remove('hidden'));
+    $('btn-close-settings').addEventListener('click', () => $('modal-settings').classList.add('hidden'));
 
-    // Preset selector
+    // Settings modal controls
+    $('btn-start-sim').addEventListener('click', () => {
+      $('modal-settings').classList.add('hidden');
+      this.startSimulation();
+    });
+
+    $('btn-toggle-voice').addEventListener('click', () => {
+      this.progress.voiceEnabled = !this.progress.voiceEnabled;
+      saveProgress(this.progress);
+      this.audio.setOptions(this.progress.voiceEnabled, this.progress.sfxEnabled);
+      this.refreshMenuUI();
+    });
+
     $('preset-group').querySelectorAll<HTMLButtonElement>('.seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.progress.preset = btn.dataset.preset as PresetKey;
@@ -114,7 +127,6 @@ class NeckStarfighterApp {
       });
     });
 
-    // Sensitivity selector
     $('sens-group').querySelectorAll<HTMLButtonElement>('.seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.progress.sensitivity = btn.dataset.sens as SensitivityKey;
@@ -123,19 +135,13 @@ class NeckStarfighterApp {
       });
     });
 
-    // Calibration buttons
+    // Calibration controls
     $('btn-cal-manual').addEventListener('click', () => this.finishCalibration());
     $('btn-cal-cancel').addEventListener('click', () => this.returnToMenu());
 
-    // In-game HUD buttons
+    // In-game HUD controls
     $('btn-hud-video').addEventListener('click', () => this.openTutorialModal());
     $('btn-hud-recal').addEventListener('click', () => this.enterCalibration());
-    $('btn-hud-voice').addEventListener('click', () => {
-      this.progress.voiceEnabled = !this.progress.voiceEnabled;
-      saveProgress(this.progress);
-      this.audio.setOptions(this.progress.voiceEnabled, this.progress.sfxEnabled);
-      $('btn-hud-voice').textContent = this.progress.voiceEnabled ? '🔊' : '🔇';
-    });
     $('btn-hud-exit').addEventListener('click', () => this.returnToMenu());
     $('btn-stage-picker').addEventListener('click', () => this.openStagePickerModal());
     $('btn-skip-stage').addEventListener('click', () => this.advanceStageOrVictory());
@@ -158,7 +164,7 @@ class NeckStarfighterApp {
     });
     $('btn-vic-home').addEventListener('click', () => this.returnToMenu());
 
-    // Simulation hold button (touch & mouse)
+    // Simulation hold button
     const simBtn = $('btn-sim-hold');
     const setHold = (v: boolean) => {
       this.simHolding = v;
@@ -241,9 +247,9 @@ class NeckStarfighterApp {
   private refreshMenuUI() {
     const tier = getShipTier(this.progress.shipLevel);
     $('menu-ship-lvl').textContent = `Lv.${tier.level}`;
-    $('menu-ship-name').textContent = `${tier.name} · ${tier.title}`;
-    $('menu-ship-weapon').textContent = tier.weaponDesc;
-    $('menu-stats').textContent = `累计通关 ${this.progress.totalClears} 次 · 累计拉伸 ${this.progress.totalReps} 次 · 最高分 ${this.progress.highScore}`;
+    $('menu-ship-name').textContent = tier.name;
+    $('menu-ship-weapon').textContent = `${tier.name} · ${tier.weaponDesc}`;
+    $('menu-stats').textContent = `颈享安康护颈计划 · 累计通关 ${this.progress.totalClears} 次 · 累计拉伸 ${this.progress.totalReps} 次`;
 
     $('preset-group').querySelectorAll<HTMLButtonElement>('.seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.preset === this.progress.preset);
@@ -254,7 +260,7 @@ class NeckStarfighterApp {
       b.classList.toggle('active', b.dataset.sens === this.progress.sensitivity);
     });
 
-    $('btn-hud-voice').textContent = this.progress.voiceEnabled ? '🔊' : '🔇';
+    $('btn-toggle-voice').textContent = this.progress.voiceEnabled ? '🔊 已开启' : '🔇 已静音';
   }
 
   private showLoading(msg: string | null) {
@@ -270,9 +276,14 @@ class NeckStarfighterApp {
   private async startWithCamera() {
     this.audio.unlock();
     try {
-      this.showLoading('正在请求手机前置摄像头权限...');
+      this.showLoading('正在请求前置摄像头权限...');
+      // Make camera box visible early so iOS Safari decodes video frames reliably
+      const camBox = $('camera-box');
+      camBox.classList.remove('hidden');
+      camBox.classList.add('mode-calibrate');
+
       await this.tracker.startCamera($<HTMLVideoElement>('webcam'));
-      this.showLoading('正在加载本地 AI 头部追踪模型...');
+      this.showLoading('正在加载 AI 面部追踪引擎...');
       await this.tracker.loadModel((m) => this.showLoading(m));
       this.showLoading(null);
 
@@ -283,9 +294,11 @@ class NeckStarfighterApp {
       this.enterCalibration();
     } catch (err) {
       this.showLoading(null);
+      $('camera-box').classList.add('hidden');
+      $('camera-box').classList.remove('mode-calibrate');
       const message = err instanceof Error ? err.message : '摄像头启动失败';
       const fallback = confirm(
-        `无法启动前置摄像头：${message}\n\n是否切换到「触控模拟体验模式」直接试玩游戏？`
+        `无法开启前置摄像头：${message}\n\n是否切换到「触控模拟体验模式」直接试玩？`
       );
       if (fallback) {
         this.startSimulation();
@@ -307,6 +320,7 @@ class NeckStarfighterApp {
     this.phase = 'calibrating';
     this.paused = false;
     this.calHoldSeconds = 0;
+    this.lastCalSecond = -1;
     this.audio.stopBeamHum();
 
     $('screen-menu').classList.add('hidden');
@@ -316,22 +330,30 @@ class NeckStarfighterApp {
     $('game-bottom-bar').classList.add('hidden');
     $('screen-calibrate').classList.remove('hidden');
 
-    const pip = $('camera-pip');
+    const camBox = $('camera-box');
     if (this.tracker.simulationMode) {
-      pip.classList.add('hidden');
+      camBox.classList.add('hidden');
+      camBox.classList.remove('mode-calibrate', 'face-ok');
     } else {
-      pip.classList.remove('hidden');
-      pip.classList.add('calibrating-large');
+      camBox.classList.remove('hidden', 'face-ok');
+      camBox.classList.add('mode-calibrate');
     }
 
-    this.audio.speak('请将手机前置摄像头正对面部，保持头部端正不动三秒，完成基准校准。', true);
+    $('cal-ring-prog').style.strokeDashoffset = '703.7';
+    $('cal-countdown').textContent = '3';
+    $('cal-state-text').textContent = this.tracker.simulationMode
+      ? '模拟模式就绪，保持 3 秒...'
+      : '请将面部放入圆框内，保持不动...';
+    $('cal-state-text').classList.remove('ok');
+
+    this.audio.speak('欢迎来到颈享安康！请将手机前置摄像头正对面部，保持头部端正不动三秒。', true);
   }
 
   private finishCalibration() {
     this.tracker.captureBaseline();
     this.audio.playCalibrated();
     $('screen-calibrate').classList.add('hidden');
-    $('camera-pip').classList.remove('calibrating-large');
+    $('camera-box').classList.remove('mode-calibrate', 'face-ok');
     this.startStage(this.stageIdx);
   }
 
@@ -352,7 +374,7 @@ class NeckStarfighterApp {
     $('game-hud').classList.remove('hidden');
     $('game-bottom-bar').classList.remove('hidden');
     if (!this.tracker.simulationMode) {
-      $('camera-pip').classList.remove('hidden');
+      $('camera-box').classList.remove('hidden', 'mode-calibrate');
     }
 
     this.updateHUD();
@@ -364,26 +386,24 @@ class NeckStarfighterApp {
     const tier = getShipTier(this.progress.shipLevel);
     $('hud-stage-badge').textContent = `第 ${ex.stageNumber}/7 关`;
     $('hud-stage-name').textContent = `${ex.shortName} · ${ex.weaponName}`;
-    $('hud-ship-lvl').textContent = `Lv.${tier.level}`;
-    $('hud-score').textContent = String(this.score);
+    $('hud-ship-lvl').textContent = `Lv.${tier.level} ${tier.name}`;
+    $('hud-score').textContent = `${this.score}分`;
 
     if (ex.id === 'resist') {
-      $('hud-rep-label').textContent = `第${this.currentSet}/${this.preset.resistSets}组`;
-      $('hud-rep-val').textContent = `${this.repCount}/${this.preset.resistRepsPerSet} 次`;
+      $('hud-rep-val').textContent = `组${this.currentSet}/${this.preset.resistSets} · ${this.repCount}/${this.preset.resistRepsPerSet}`;
     } else {
-      $('hud-rep-label').textContent = '本关次数';
       $('hud-rep-val').textContent = `${this.repCount}/${this.preset.repsPerStage} 次`;
     }
 
     const banner = $('action-banner');
     banner.classList.toggle('locked', this.isLocked);
     if (this.phase === 'return_center') {
-      $('banner-dir').textContent = ex.id === 'resist' ? '😮‍💨 稍微放松 2 秒' : '🔄 慢慢回正头部';
+      $('banner-dir').textContent = ex.id === 'resist' ? '😮‍💨 放松双臂 2 秒' : '🔄 慢慢回正头部';
       $('banner-instruction').textContent =
-        ex.id === 'resist' ? '双臂稍放松，准备下一次抱头对抗发力' : '头部轻柔回到正中，准备锁定下一只怪兽';
+        ex.id === 'resist' ? '准备下一次抱头对抗蓄力' : '头部轻柔回到正中，锁定下一只怪兽';
     } else if (this.isLocked) {
       const rem = Math.max(0, ex.holdSeconds - this.holdTimer).toFixed(1);
-      $('banner-dir').textContent = `⚡ 已锁定！激光射击中 ${rem}s`;
+      $('banner-dir').textContent = `⚡ 已锁定！开火 ${rem}s`;
       $('banner-instruction').textContent = ex.detailTip;
     } else {
       $('banner-dir').textContent = ex.directionLabel;
@@ -396,10 +416,9 @@ class NeckStarfighterApp {
     const thresh = ex.thresholds[this.progress.sensitivity];
 
     if (ex.id === 'resist') {
-      // Stage 7: Isometric resistance behind head — keep head centered, upright & steady!
       const dev = Math.max(Math.abs(pose.pitch), Math.abs(pose.yaw), Math.abs(pose.roll));
       const centered = dev <= thresh;
-      const steady = pose.stability >= 0.45;
+      const steady = pose.stability >= 0.3;
       const progress = Math.max(0, Math.min(1, 1 - dev / (thresh * 1.5)));
       return { locked: centered && steady, progress: centered ? Math.max(0.85, progress) : progress * 0.7 };
     }
@@ -426,8 +445,7 @@ class NeckStarfighterApp {
         break;
     }
     const progress = Math.max(0, Math.min(1, val / thresh));
-    // Hysteresis: slightly easier to keep lock once engaged so micro head tremor doesn't reset progress
-    const enterThresh = this.isLocked ? thresh * 0.78 : thresh;
+    const enterThresh = this.isLocked ? thresh * 0.75 : thresh;
     return { locked: val >= enterThresh, progress };
   }
 
@@ -460,9 +478,7 @@ class NeckStarfighterApp {
 
     const targetReps = this.targetRepsForCurrentStage;
     if (this.repCount >= targetReps) {
-      // Completed set or stage!
       if (ex.id === 'resist' && this.currentSet < this.preset.resistSets) {
-        // Rest between sets of 抱头对抗 (10-15s)
         const nextSet = this.currentSet + 1;
         this.enterRest(
           this.preset.resistRestSeconds,
@@ -483,7 +499,6 @@ class NeckStarfighterApp {
         this.advanceStageOrVictory();
       }
     } else {
-      // Gentle return-to-center recovery between reps
       this.phase = 'return_center';
       this.returnCenterTimer = ex.id === 'resist' ? 2.0 : 1.4;
       this.audio.speak(
@@ -502,7 +517,7 @@ class NeckStarfighterApp {
       this.enterRest(
         this.preset.restSeconds,
         `${this.currentExercise.name} 完成！`,
-        '做得很棒！深呼吸放松肩颈，稍作休息。',
+        '深呼吸放松肩颈，双肩自然下垂，稍作休息。',
         `下一关：${nextEx.name}（${nextEx.weaponName}）`,
         () => this.startStage(nextStageIdx)
       );
@@ -556,7 +571,7 @@ class NeckStarfighterApp {
     $('screen-victory').classList.remove('hidden');
 
     this.audio.speak(
-      `恭喜完美通关！你的战机已升级到${newTier.level}级，${newTier.name}！颈部肌肉是不是轻松多啦？`,
+      `恭喜完美通关！颈享安康伴您轻松护颈，战机已升级到${newTier.level}级，${newTier.name}！`,
       true
     );
     this.refreshMenuUI();
@@ -571,8 +586,8 @@ class NeckStarfighterApp {
 
     $('game-hud').classList.add('hidden');
     $('game-bottom-bar').classList.add('hidden');
-    $('camera-pip').classList.add('hidden');
-    $('camera-pip').classList.remove('calibrating-large');
+    $('camera-box').classList.add('hidden');
+    $('camera-box').classList.remove('mode-calibrate', 'face-ok');
     $('screen-calibrate').classList.add('hidden');
     $('screen-rest').classList.add('hidden');
     $('screen-victory').classList.add('hidden');
@@ -663,9 +678,9 @@ class NeckStarfighterApp {
 
   private drawFaceMiniOverlay(pose: HeadPose) {
     const c = this.faceOverlayCanvas;
-    if (c.width !== 160) {
-      c.width = 160;
-      c.height = 200;
+    if (c.width !== 220) {
+      c.width = 220;
+      c.height = 220;
     }
     const ctx = this.faceOverlayCtx;
     ctx.clearRect(0, 0, c.width, c.height);
@@ -674,33 +689,31 @@ class NeckStarfighterApp {
     const angles = $('pip-angles');
 
     if (!pose.detected) {
-      status.textContent = '未检测到人脸';
+      status.textContent = '找脸中';
       status.style.color = '#fb7185';
       return;
     }
-    status.textContent = this.isLocked ? '锁定射击中' : '追踪正常';
+    status.textContent = this.isLocked ? '锁定开火' : '已追踪';
     status.style.color = this.isLocked ? '#facc15' : '#34d399';
-    angles.textContent = `低仰 ${Math.round(pose.pitch)}° · 侧 ${Math.round(pose.roll)}° · 旋 ${Math.round(pose.yaw)}°`;
+    angles.textContent = `低${Math.round(pose.pitch)}° 侧${Math.round(pose.roll)}° 旋${Math.round(pose.yaw)}°`;
 
     if (pose.landmarks) {
-      // Draw subtle key anatomical landmarks (eyes, nose, forehead, chin, cheeks)
       const keys = [1, 10, 152, 33, 263, 234, 454, 13, 14];
-      ctx.fillStyle = this.isLocked ? '#facc15' : '#38efff';
+      ctx.fillStyle = this.phase === 'calibrating' ? '#34d399' : this.isLocked ? '#facc15' : '#38efff';
       for (const k of keys) {
         const pt = pose.landmarks[k];
         if (!pt) continue;
         ctx.beginPath();
-        ctx.arc(pt.x * c.width, pt.y * c.height, 3, 0, Math.PI * 2);
+        ctx.arc(pt.x * c.width, pt.y * c.height, 4, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Nose-forehead-chin center axis line
       const f = pose.landmarks[10];
       const ch = pose.landmarks[152];
       const le = pose.landmarks[263];
       const re = pose.landmarks[33];
       if (f && ch && le && re) {
-        ctx.strokeStyle = 'rgba(56, 239, 255, 0.7)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = this.phase === 'calibrating' ? 'rgba(52, 211, 153, 0.85)' : 'rgba(56, 239, 255, 0.75)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(f.x * c.width, f.y * c.height);
         ctx.lineTo(ch.x * c.width, ch.y * c.height);
@@ -750,7 +763,20 @@ class NeckStarfighterApp {
     this.elapsedTime += dt;
 
     this.updateSimulatedPose();
-    const pose = this.tracker.detect();
+    let pose: HeadPose;
+    try {
+      pose = this.tracker.detect();
+    } catch {
+      pose = {
+        pitch: 0,
+        yaw: 0,
+        roll: 0,
+        detected: false,
+        stability: 0,
+        faceCenter: { x: 0.5, y: 0.5 },
+        faceScale: 0,
+      };
+    }
 
     if (!this.tracker.simulationMode && this.phase !== 'menu') {
       this.drawFaceMiniOverlay(pose);
@@ -761,17 +787,35 @@ class NeckStarfighterApp {
     if (!this.paused) {
       if (this.phase === 'calibrating') {
         const ring = $('cal-ring-prog');
-        const circumference = 427.25;
-        if (pose.detected && (pose.stability > 0.52 || this.tracker.simulationMode)) {
+        const circumference = 703.7;
+        const stateEl = $('cal-state-text');
+        const camBox = $('camera-box');
+
+        // Very responsive & handheld-friendly calibration: as long as face is detected and not shaking violently
+        const faceGood = pose.detected && (pose.stability > 0.25 || this.tracker.simulationMode);
+        camBox.classList.toggle('face-ok', faceGood);
+        stateEl.classList.toggle('ok', faceGood);
+
+        if (faceGood) {
           this.calHoldSeconds += dt;
-          $('cal-state-text').textContent = '很好，保持不动...';
+          const remSec = Math.max(1, Math.ceil(this.calRequired - this.calHoldSeconds));
+          if (remSec !== this.lastCalSecond) {
+            this.lastCalSecond = remSec;
+            this.audio.playTick(4 - remSec);
+          }
+          stateEl.textContent = `✓ 已识别到人脸！保持不动...`;
         } else {
-          this.calHoldSeconds = Math.max(0, this.calHoldSeconds - dt * 1.5);
-          $('cal-state-text').textContent = pose.detected ? '请稳住头部不要晃动' : '请将面部正对摄像头';
+          // Gentle decay instead of instant drop so slight motion doesn't frustrate user
+          this.calHoldSeconds = Math.max(0, this.calHoldSeconds - dt * 0.6);
+          stateEl.textContent = pose.detected
+            ? '请稳住头部不要大幅晃动'
+            : '正在寻找面部，请确保光线充足并正对镜头';
         }
+
         const prog = Math.min(1, this.calHoldSeconds / this.calRequired);
         ring.style.strokeDashoffset = String(circumference * (1 - prog));
         $('cal-countdown').textContent = String(Math.max(1, Math.ceil(this.calRequired - this.calHoldSeconds)));
+
         if (this.calHoldSeconds >= this.calRequired) {
           this.finishCalibration();
         }
@@ -780,7 +824,6 @@ class NeckStarfighterApp {
         const evalRes = this.evaluateExercisePose(ex, pose);
         angleProgress = evalRes.progress;
 
-        // In simulation mode for Stage 7, require pressing the hold button
         const lockedNow =
           this.tracker.simulationMode && ex.id === 'resist' ? this.simHolding : evalRes.locked;
 
@@ -801,7 +844,7 @@ class NeckStarfighterApp {
           }
         } else {
           this.isLocked = false;
-          this.holdTimer = Math.max(0, this.holdTimer - dt * 1.8);
+          this.holdTimer = Math.max(0, this.holdTimer - dt * 1.5);
           this.audio.updateBeamHum(false);
         }
 
@@ -811,7 +854,7 @@ class NeckStarfighterApp {
         const ex = this.currentExercise;
         const nearNeutral =
           ex.id === 'resist' ||
-          (Math.abs(pose.pitch) < 9 && Math.abs(pose.yaw) < 12 && Math.abs(pose.roll) < 9);
+          (Math.abs(pose.pitch) < 10 && Math.abs(pose.yaw) < 13 && Math.abs(pose.roll) < 10);
         if (nearNeutral) {
           this.returnCenterTimer -= dt;
         }
