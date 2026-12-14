@@ -1,5 +1,4 @@
 export type ExerciseId =
-  | 'down'
   | 'up'
   | 'tilt_left'
   | 'tilt_right'

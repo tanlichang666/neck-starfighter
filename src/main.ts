@@ -204,11 +204,10 @@ class NeckStarfighterApp {
     } catch {
       this.chapters = [
         { id: 'calibrate', title: '0. 摄像头校准', short: '基准校准', start: 0, duration: 8 },
-        { id: 'down', title: '1. 低头', short: '低头', start: 8, duration: 10 },
-        { id: 'up', title: '2. 仰头', short: '仰头', start: 18, duration: 10 },
-        { id: 'tilt', title: '3-4. 左右侧屈', short: '左右侧屈', start: 28, duration: 10 },
-        { id: 'turn', title: '5-6. 左右旋转', short: '左右旋转', start: 38, duration: 10 },
-        { id: 'resist', title: '7. 抱头对抗', short: '抱头对抗', start: 48, duration: 12 },
+        { id: 'up', title: '1. 温和仰头', short: '温和仰头', start: 18, duration: 10 },
+        { id: 'tilt', title: '2-3. 左右侧屈', short: '左右侧屈', start: 28, duration: 10 },
+        { id: 'turn', title: '4-5. 左右旋转', short: '左右旋转', start: 38, duration: 10 },
+        { id: 'resist', title: '6. 抱头对抗', short: '抱头对抗', start: 48, duration: 12 },
         { id: 'upgrade', title: '通关升级', short: '战机升级', start: 60, duration: 8 },
       ];
     }
@@ -384,7 +383,7 @@ class NeckStarfighterApp {
   private updateHUD() {
     const ex = this.currentExercise;
     const tier = getShipTier(this.progress.shipLevel);
-    $('hud-stage-badge').textContent = `第 ${ex.stageNumber}/7 关`;
+    $('hud-stage-badge').textContent = `第 ${ex.stageNumber}/${EXERCISES.length} 关`;
     $('hud-stage-name').textContent = `${ex.shortName} · ${ex.weaponName}`;
     $('hud-ship-lvl').textContent = `Lv.${tier.level} ${tier.name}`;
     $('hud-score').textContent = `${this.score}分`;
@@ -425,9 +424,6 @@ class NeckStarfighterApp {
 
     let val = 0;
     switch (ex.id) {
-      case 'down':
-        val = pose.pitch;
-        break;
       case 'up':
         val = -pose.pitch;
         break;
@@ -461,6 +457,18 @@ class NeckStarfighterApp {
       this.progress.highScore = this.score;
     }
     saveProgress(this.progress);
+    try {
+      window.parent?.postMessage(
+        {
+          type: 'neck-starfighter-rep',
+          deltaSec: ex.holdSeconds + 3,
+          sessionReps: this.sessionReps,
+        },
+        '*'
+      );
+    } catch {
+      // ignore cross-origin restrictions
+    }
 
     this.monsterAlive = false;
     this.isLocked = false;
@@ -695,7 +703,13 @@ class NeckStarfighterApp {
     }
     status.textContent = this.isLocked ? '锁定开火' : '已追踪';
     status.style.color = this.isLocked ? '#facc15' : '#34d399';
-    angles.textContent = `低${Math.round(pose.pitch)}° 侧${Math.round(pose.roll)}° 旋${Math.round(pose.yaw)}°`;
+    const pDeg = Math.round(pose.pitch);
+    const rDeg = Math.round(pose.roll);
+    const yDeg = Math.round(pose.yaw);
+    const pitchLabel = pDeg <= -2 ? `仰${Math.abs(pDeg)}°` : pDeg >= 2 ? `俯${pDeg}°` : '平0°';
+    const rollLabel = rDeg >= 2 ? `左歪${rDeg}°` : rDeg <= -2 ? `右歪${Math.abs(rDeg)}°` : '侧0°';
+    const yawLabel = yDeg >= 2 ? `左转${yDeg}°` : yDeg <= -2 ? `右转${Math.abs(yDeg)}°` : '旋0°';
+    angles.textContent = `${pitchLabel} ${rollLabel} ${yawLabel}`;
 
     if (pose.landmarks) {
       const keys = [1, 10, 152, 33, 263, 234, 454, 13, 14];
@@ -764,9 +778,6 @@ class NeckStarfighterApp {
     const ex = this.currentExercise;
     const t = ex.thresholds[this.progress.sensitivity] + 8;
     switch (ex.id) {
-      case 'down':
-        this.tracker.setSimPose(t, 0, 0);
-        break;
       case 'up':
         this.tracker.setSimPose(-t, 0, 0);
         break;
@@ -794,6 +805,9 @@ class NeckStarfighterApp {
     this.elapsedTime += dt;
 
     this.updateSimulatedPose();
+    // Only let late-loading MediaPipe auto-sync baseline while player is calibrating or resting in neutral
+    this.tracker.allowBaselineAutoSync =
+      this.phase === 'calibrating' || this.phase === 'resting' || this.phase === 'return_center';
     let pose: HeadPose;
     try {
       pose = this.tracker.detect();

@@ -30,6 +30,7 @@ export class FastVisionTracker {
 
   // Baseline templates captured during calibration
   private centerTpl: PatchTemplate | null = null;
+  private eyeBandTpl: PatchTemplate | null = null;
   private leftEyeTpl: PatchTemplate | null = null;
   private rightEyeTpl: PatchTemplate | null = null;
   private topTpl: PatchTemplate | null = null;
@@ -37,6 +38,7 @@ export class FastVisionTracker {
 
   private baseFaceX = 48;
   private baseFaceY = 62;
+  private baseSkinCy = 62;
   private calibrated = false;
 
   // Smoothed outputs
@@ -56,6 +58,7 @@ export class FastVisionTracker {
   public reset() {
     this.calibrated = false;
     this.centerTpl = null;
+    this.eyeBandTpl = null;
     this.hasPrev = false;
     this.smoothPitch = 0;
     this.smoothYaw = 0;
@@ -260,9 +263,11 @@ export class FastVisionTracker {
     const cy = clamp(info.skinCy, 34, this.H - 34);
     this.baseFaceX = cx;
     this.baseFaceY = cy;
+    this.baseSkinCy = info.skinCy;
 
-    // Extract 5 facial patches for robust Pitch, Yaw, and Roll measurement
+    // Extract 6 facial patches including a high-contrast eye-brow band (resists chin/neck downward drift on head tilt-up)
     this.centerTpl = this.extractPatch(cx, cy, 13, 14);
+    this.eyeBandTpl = this.extractPatch(cx, cy - 7, 15, 6);
     this.leftEyeTpl = this.extractPatch(cx - 12, cy - 5, 8, 8);
     this.rightEyeTpl = this.extractPatch(cx + 12, cy - 5, 8, 8);
     this.topTpl = this.extractPatch(cx, cy - 17, 10, 7);
@@ -294,7 +299,7 @@ export class FastVisionTracker {
     // Handheld steady camera typically has avgMotion ~1.5 - 6.0; active head shaking > 15
     const stability = clamp(1 - (avgMotion - 5.0) / 14.0, 0, 1);
 
-    if (!this.calibrated || !this.centerTpl || !this.leftEyeTpl || !this.rightEyeTpl || !this.topTpl || !this.botTpl) {
+    if (!this.calibrated || !this.centerTpl || !this.eyeBandTpl || !this.leftEyeTpl || !this.rightEyeTpl || !this.topTpl || !this.botTpl) {
       this.lastCenter = {
         x: 1 - info.skinCx / this.W,
         y: info.skinCy / this.H,
@@ -310,10 +315,25 @@ export class FastVisionTracker {
       };
     }
 
-    // 1. Track main face center patch across full search range
+    // 1. Track main face center + high-contrast eye-brow band independently so looking UP never drifts downward onto neck/chin
     const mainMatch = this.matchPatch(this.centerTpl, this.baseFaceX, this.baseFaceY, 22, 24, 2);
-    const dx = mainMatch.x - this.baseFaceX; // + raw right = subject turns LEFT (左旋)
-    const dy = mainMatch.y - this.baseFaceY; // + raw down = subject nods DOWN (低头)
+    const eyeMatch = this.matchPatch(this.eyeBandTpl, this.eyeBandTpl.cx, this.eyeBandTpl.cy, 20, 24, 2);
+
+    const dxMain = mainMatch.x - this.baseFaceX;
+    const dxEye = eyeMatch.x - this.eyeBandTpl.cx;
+    const dyMain = mainMatch.y - this.baseFaceY;
+    const dyEye = eyeMatch.y - this.eyeBandTpl.cy;
+    const dySkin = info.faceDetected ? clamp(info.skinCy - this.baseSkinCy, -18, 18) : dyEye;
+
+    // Weight high-contrast eye-brow band heavily for pitch; prevent downward false-positive when eyes clearly move upward
+    const eyeWeight = eyeMatch.score <= mainMatch.score + 4 ? 0.68 : 0.48;
+    const dx = dxEye * 0.45 + dxMain * 0.55;
+    let dy = dyEye * eyeWeight + dyMain * (1 - eyeWeight);
+    if (dyEye <= -2.0 && dy > 0) {
+      dy = dyEye * 0.8 + dySkin * 0.2;
+    } else if (dySkin <= -2.5 && dyEye <= -1.0) {
+      dy = Math.min(dy, (dyEye + dySkin) * 0.5);
+    }
 
     // 2. Track left/right eye patches around translated face center for Roll (侧屈)
     const lMatch = this.matchPatch(
@@ -356,14 +376,13 @@ export class FastVisionTracker {
 
     // Convert pixel displacements to ergonomic degree-equivalent signals:
     // +pitch = 低头 (down), -pitch = 仰头 (up)
-    const rawPitch = clamp(dy * 2.15, -45, 45);
+    const rawPitch = clamp(dy * 2.55, -45, 45);
     // +yaw = 左旋 (turn left -> moves +x in raw sensor), -yaw = 右旋
-    const rawYaw = clamp(dx * 2.35, -50, 50);
+    const rawYaw = clamp(dx * 2.5, -50, 50);
     // +roll = 左侧屈 (subject's left side = raw right drops -> dyRight > dyLeft & forehead shifts +x)
     const eyeTiltDeg = (Math.atan2(dyRight - dyLeft, 24) * 180) / Math.PI;
     const shearDeg = clamp(dxShear * 2.0, -35, 35);
-    // Blend tilt cues plus slight lateral shift contribution for super reliable roll feel
-    const rawRoll = clamp(eyeTiltDeg * 0.65 + shearDeg * 0.55 + dx * 0.45, -45, 45);
+    const rawRoll = clamp(eyeTiltDeg * 0.68 + shearDeg * 0.55 + dx * 0.4, -45, 45);
 
     const alpha = 0.28;
     this.smoothPitch += (rawPitch - this.smoothPitch) * alpha;

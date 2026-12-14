@@ -40,7 +40,10 @@ export class HeadTracker {
   private basePitch = 0;
   private baseYaw = 0;
   private baseRoll = 0;
+  private baseNoseY = 0.5;
   private recentHistory: Array<{ p: number; y: number; r: number }> = [];
+  /** Only allow late-loading MediaPipe to auto-sync neutral baseline while player is calibrating or resting at center */
+  public allowBaselineAutoSync = true;
 
   // Simulated pose for Demo / No-Camera fallback mode
   public simulationMode = false;
@@ -73,7 +76,7 @@ export class HeadTracker {
         minFaceDetectionConfidence: 0.35,
         minFacePresenceConfidence: 0.35,
         minTrackingConfidence: 0.35,
-        outputFacialTransformationMatrixes: false,
+        outputFacialTransformationMatrixes: true,
       });
       try {
         return await FaceLandmarker.createFromOptions(vision, opts('GPU'));
@@ -192,6 +195,9 @@ export class HeadTracker {
       this.basePitch = this.smoothPitch;
       this.baseYaw = this.smoothYaw;
       this.baseRoll = this.smoothRoll;
+      if (this.lastLandmarks?.[1]) {
+        this.baseNoseY = this.lastLandmarks[1].y;
+      }
       this.mediaPipeBaselineSynced = true;
     } else {
       this.mediaPipeBaselineSynced = false;
@@ -245,8 +251,12 @@ export class HeadTracker {
     }
     this.lastDetectMs = nowMs;
 
-    // Try MediaPipe if it finished loading cleanly in background
-    if (this.landmarker && !this.mediaPipeFailed) {
+    // Try MediaPipe if it finished loading cleanly AND either already synced or safe to sync at neutral
+    if (
+      this.landmarker &&
+      !this.mediaPipeFailed &&
+      (this.mediaPipeBaselineSynced || this.allowBaselineAutoSync)
+    ) {
       const mpPose = this.detectWithMediaPipe(this.video, nowMs);
       if (mpPose) {
         return mpPose;
@@ -327,7 +337,31 @@ export class HeadTracker {
     const zPitch = (Math.atan2(faceDz, faceDy) * 180) / Math.PI;
     const noseRatio = (nose.y - forehead.y) / faceDy;
     const ratioPitch = (noseRatio - 0.56) * 125;
-    const rawPitch = zPitch * 0.62 + ratioPitch * 0.38;
+
+    // Also leverage MediaPipe's 3D facial transformation matrix when available for accurate pitch without tilt-up flip!
+    let matrixPitch: number | null = null;
+    const mat = result.facialTransformationMatrixes?.[0]?.data;
+    if (mat && mat.length >= 16) {
+      // Column-major / row-major compatible: forward Z-axis Y-component (m[6] or m[9]) gives pitch tilt cleanly
+      // In MediaPipe canonical face matrix (row-major 4x4, +Y up, +Z toward camera):
+      // Looking UP tilts +Z vector upward -> r12 = mat[6] > 0, r22 = mat[10] > 0; pitch(+down) = -atan2(mat[6], mat[10])
+      const r12 = mat[6];
+      const r22 = mat[10];
+      if (Number.isFinite(r12) && Number.isFinite(r22) && Math.abs(r22) > 0.15) {
+        const cand = (-Math.atan2(r12, r22) * 180) / Math.PI;
+        if (Number.isFinite(cand) && Math.abs(cand) < 75) {
+          matrixPitch = cand;
+        }
+      }
+    }
+
+    const geomPitch = zPitch * 0.55 + ratioPitch * 0.45;
+    // Anchor slightly with vertical nose position shift relative to baseline so looking up is always unmistakably negative pitch
+    const noseShiftPitch = this.mediaPipeBaselineSynced ? clamp((nose.y - this.baseNoseY) * 135, -35, 35) : 0;
+    const rawPitch =
+      matrixPitch !== null
+        ? matrixPitch * 0.52 + geomPitch * 0.28 + noseShiftPitch * 0.20
+        : geomPitch * 0.72 + noseShiftPitch * 0.28;
 
     const alpha = 0.26;
     if (!this.mpInitialized) {
@@ -339,6 +373,7 @@ export class HeadTracker {
         this.basePitch = rawPitch;
         this.baseYaw = rawYaw;
         this.baseRoll = rawRoll;
+        this.baseNoseY = nose.y;
         this.mediaPipeBaselineSynced = true;
       }
     } else {

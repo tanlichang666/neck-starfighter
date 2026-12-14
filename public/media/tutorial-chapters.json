@@ -9,36 +9,29 @@
       "duration": 13.34
     },
     {
-      "id": "down",
-      "title": "1. 低头 · 俯冲激光",
-      "short": "低头",
-      "start": 13.34,
-      "duration": 14.86
-    },
-    {
       "id": "up",
-      "title": "2. 仰头 · 天顶离子炮",
-      "short": "仰头",
+      "title": "1. 温和仰头 · 天顶离子炮",
+      "short": "温和仰头",
       "start": 28.2,
       "duration": 14.43
     },
     {
       "id": "tilt",
-      "title": "3-4. 左侧屈与右侧屈",
+      "title": "2-3. 左侧屈与右侧屈",
       "short": "左右侧屈",
       "start": 42.63,
       "duration": 13.88
     },
     {
       "id": "turn",
-      "title": "5-6. 左旋与右旋",
+      "title": "4-5. 缓和左旋与右旋",
       "short": "左右旋转",
       "start": 56.51,
       "duration": 13.99
     },
     {
       "id": "resist",
-      "title": "7. 抱头对抗 · BOSS战",
+      "title": "6. 抱头对抗 · BOSS战",
       "short": "抱头对抗",
       "start": 70.49,
       "duration": 16.76

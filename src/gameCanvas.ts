@@ -202,7 +202,7 @@ export class GameCanvas {
     }
 
     // Gameplay dynamic ship position driven by live head pose
-    const baseShipY = state.exercise.id === 'down' ? 0.40 : 0.67;
+    const baseShipY = 0.67;
     let targetShipX = 0.5 - (state.pose.yaw * 0.008 + state.pose.roll * 0.0085);
     let targetShipY = baseShipY + state.pose.pitch * 0.0065;
     targetShipX = Math.max(0.16, Math.min(0.84, targetShipX));
@@ -223,8 +223,6 @@ export class GameCanvas {
     let desiredAngle = -(state.pose.roll * 0.9 + state.pose.yaw * 0.45) * (Math.PI / 180);
     if (state.phase === 'playing' && state.monsterAlive && state.isLocked) {
       desiredAngle = Math.atan2(my - sy, mx - sx) + Math.PI / 2;
-    } else if (state.phase === 'playing' && state.exercise.id === 'down') {
-      desiredAngle = Math.PI * 0.5 * Math.min(1, Math.max(0, state.pose.pitch / 18)) * 2;
     }
     this.shipAngle += (desiredAngle - this.shipAngle) * Math.min(1, dt * 9);
 
